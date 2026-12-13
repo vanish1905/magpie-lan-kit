@@ -58,6 +58,54 @@ install -m 700 server/magpie-lan-issue ~/.local/bin/magpie-lan-issue
 
 聊天使用 Chat Completions。视频要求网关支持 JSON 格式的异步 `POST /v1/videos`、状态查询及 MP4 下载，并能转发 H3 的扩展参数。默认短片为 448×256、29 帧、2 步预览。直接提供 multipart 接口的推理服务需要另配适配层。
 
+### MiniMax H3 与 vLLM-Omni
+
+vLLM-Omni 不同版本的 H3 命令行参数有差异，请按已安装版本选配方。以 v0.26.0 为例，单 GPU CPU offload 的官方启动方式使用 `--enable-cpu-offload`，并从 `FL2VA` 目录加载模型；不要照搬较新版本中的 `--task-type fl2va` 或 `--diffusion-offload-config`。在 v0.26.0 中，`--task-type` 是 TTS 参数（仅接受 `CustomVoice`、`VoiceDesign`、`Base`），而 `--diffusion-offload-config` 尚未实现。参见 [v0.26.0 H3 配方](https://github.com/vllm-project/vllm-omni/blob/v0.26.0/recipes/MiniMaxAI/MiniMax-H3.md)。
+
+同版本的单卡启动命令示例：
+
+```sh
+CUDA_VISIBLE_DEVICES=1 \
+VLLM_WORKER_MULTIPROC_METHOD=spawn \
+VLLM_OMNI_VIDEO_SYNC_TIMEOUT=14400 \
+vllm serve /data/llm-stack/models/minimax-h3/FL2VA \
+  --omni \
+  --host 127.0.0.1 \
+  --port 8001 \
+  --trust-remote-code \
+  --served-model-name MiniMaxAI/MiniMax-H3 \
+  --num-gpus 1 \
+  --enable-cpu-offload \
+  --diffusion-attention-backend FLASH_ATTN \
+  --init-timeout 1500 \
+  --stage-init-timeout 1500
+```
+
+CPU offload 会把大量权重放在主机内存中；确认主机有足够内存。H3 FL2VA 首次加载可能需要数分钟。v0.26.0 默认的编排器初始化等待为 600 秒；如果服务日志显示模型已加载，但报错 `Orchestrator did not become ready within 600s`，可增大 `--init-timeout` 和 `--stage-init-timeout`。使用 systemd 时，`TimeoutStartSec` 和健康检查期限也要长于实际加载时间。
+
+服务健康后，先确认推理端点，再在服务器 Magpie 里注册视频路由。vLLM 返回的原始模型 ID 是 `MiniMaxAI/MiniMax-H3`；Kit 的设备 key 白名单使用 `h3/minimax-h3`，需将两者映射为同一个 Magpie ID：
+
+```sh
+curl -fsS http://127.0.0.1:8001/health
+curl -fsS http://127.0.0.1:8001/v1/models
+
+magpie provider set h3 \
+  url=http://127.0.0.1:8001/v1 \
+  media.url=http://127.0.0.1:8001/v1 \
+  media.api=openai
+magpie provider models h3
+magpie model id h3/MiniMaxAI/MiniMax-H3 minimax-h3
+```
+
+之后确认 `magpie provider h3` 列出 `h3/minimax-h3`，设备 key 的模型范围包含 `h3/minimax-h3`，再在客户端刷新目录：
+
+```sh
+magpie provider refresh lan-kit
+magpie provider show lan-kit
+```
+
+如果客户端仍只显示 Qwen，依次检查 H3 服务健康状态、服务器 Magpie 的 H3 模型 ID 映射、设备 key 的模型白名单，然后重新刷新客户端目录。H3 应通过视频 API 调用；出现在通用模型目录中不代表它能通过聊天接口生成文本。
+
 如使用其他模型，请同步修改 `server/magpie-lan-issue` 的 MODELS、`MagpieLAN.ps1` 的模型名与请求参数，以及 `setup_magpie.py` 的目录检查与提示。
 
 ## 许可
