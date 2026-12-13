@@ -1,6 +1,10 @@
 """Register the Magpie LAN LAN gateway in the current user's Magpie."""
 import argparse
 import getpass
+import hashlib
+import http.client
+import json
+import ssl
 import os
 from pathlib import Path
 import re
@@ -28,7 +32,8 @@ def find_cli():
     for var in ("LOCALAPPDATA", "ProgramFiles"):
         if os.getenv(var):
             root = Path(os.environ[var])
-            names.extend([root/"Programs/Magpie/bin/magpie.exe", root/"Magpie/bin/magpie.exe"])
+            names.extend([root/"Programs/Magpie/bin/magpie.exe", root/"Magpie/bin/magpie.exe",
+                          root/"Programs/Magpie/magpie.exe", root/"Magpie/magpie.exe"])
     for path in names:
         if path and Path(path).is_file():
             return str(path)
@@ -51,10 +56,46 @@ def issue(target):
     return keys[0]
 
 
+def join(address, url, fingerprint):
+    host, _ = gateway(address)
+    if host.scheme != "https":
+        raise RuntimeError("加入地址必须使用 HTTPS。")
+    context = ssl.create_default_context()
+    if fingerprint:
+        pin = fingerprint.lower().replace(":", "")
+        if not re.fullmatch("[a-f0-9]{64}", pin):
+            raise RuntimeError("需要完整的 SHA256 证书指纹。")
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    device = re.sub(r"[^A-Za-z0-9_-]", "-", socket.gethostname())[:30] or "PC"
+    body = json.dumps(dict(device=device, gateway=url, password=getpass.getpass("加入密码 > ")))
+    conn = http.client.HTTPSConnection(host.hostname, host.port or 443, timeout=100, context=context)
+    try:
+        conn.connect()
+        if fingerprint and hashlib.sha256(conn.sock.getpeercert(True)).hexdigest() != pin:
+            raise RuntimeError("证书指纹不匹配，已停止加入。")
+        # Never reconnect without checking the certificate again.
+        conn.auto_open = False
+        conn.request("POST", "/join", body, {"Content-Type": "application/json"})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise RuntimeError({403: "加入密码错误。", 409: "网关地址不匹配。", 429: "请求过多，请等待 10 分钟。"}.get(
+                response.status, "加入失败，请检查加入服务。"))
+        data = json.loads(response.read(4096))
+        if not isinstance(data, dict) or data.get("gateway") != url or not isinstance(data.get("key"), str):
+            raise RuntimeError("网关地址或签发结果不符，请联系管理员核查已签发的密钥。")
+        return data["key"].encode()
+    finally:
+        conn.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ssh", help="SSH host alias or user@host")
-    parser.add_argument("--key", action="store_true", help="Prompt for an existing device key")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--ssh", help="SSH host alias or user@host")
+    mode.add_argument("--key", action="store_true", help="Prompt for an existing device key")
+    mode.add_argument("--join", help="HTTPS enrollment URL")
+    parser.add_argument("--fingerprint", help="SHA256 certificate fingerprint supplied by admin")
     parser.add_argument("--gateway", help="Remote Magpie root URL without /v1")
     args = parser.parse_args()
     parsed, url = gateway((args.gateway or input("远端 Magpie 根地址（含 http 或 https，不带 /v1）> ")).strip())
@@ -75,8 +116,18 @@ def main():
     else:
         if "no provider" not in report.lower():
             raise RuntimeError("无法确认本机配置，请检查 magpie provider show lan-kit。")
-        manual = args.key or (not args.ssh and input("回车通过 SSH 自动配置，已有设备密钥请输入 2 再回车 > ").strip() == "2")
-        key = getpass.getpass("粘贴设备密钥并按回车 > ").strip().encode() if manual else issue(args.ssh or input("SSH 别名或 user@host > ").strip())
+        choice = "3" if args.join else "2" if args.key else "1" if args.ssh else input(
+            "1 管理员 SSH（默认），2 已有设备密钥，3 加入密码 > ").strip()
+        if choice == "3":
+            address = args.join or input("HTTPS 加入地址 > ").strip()
+            pin = args.fingerprint if args.join else input("管理员提供的 SHA256 指纹（受信证书可留空）> ").strip()
+            key = join(address, url, pin)
+        elif choice == "2":
+            key = getpass.getpass("粘贴设备密钥并按回车 > ").strip().encode()
+        elif choice in ("", "1"):
+            key = issue(args.ssh or input("SSH 别名或 user@host > ").strip())
+        else:
+            raise RuntimeError("请选择 1、2 或 3。")
         if not re.fullmatch(rb"sk-magpie-\S+", key):
             raise RuntimeError("密钥格式不正确。")
         result = provider("add", "remote-magpie", "-", "url="+url, "id=lan-kit",
@@ -92,6 +143,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, RuntimeError, subprocess.TimeoutExpired, EOFError) as exc:
+    except (OSError, RuntimeError, ValueError, http.client.HTTPException, subprocess.TimeoutExpired, EOFError) as exc:
         print("配置未完成，", exc, file=sys.stderr)
         sys.exit(1)

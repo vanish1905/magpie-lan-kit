@@ -8,6 +8,7 @@
 
 | 你有什么 | 第一次使用 | 以后使用 |
 | --- | --- | --- |
+| 管理员提供的加入密码 | 打开 [HTTPS 加入页](server/JOIN.md) 领取 30 天密钥，或运行 `Setup-Magpie.cmd` 选 3 自动导入 | 到期后在网页重新领取并更新密钥 |
 | Windows 和设备密钥 | 解压后双击 `Start.cmd`，输入网关根地址和密钥 | 双击同一文件，输入相同地址 |
 | Magpie CLI、Python 3.8+ 和设备密钥 | 双击 `Setup-Magpie.cmd`，输入地址，选 2 | 在 Magpie 中选择 Magpie LAN |
 | Magpie CLI、Python 3.8+ 和管理员 SSH 权限 | 先安装下方签发脚本，再运行配置程序并选择 SSH | 在 Magpie 中选择 Magpie LAN |
@@ -47,7 +48,7 @@ install -m 700 server/magpie-lan-issue ~/.local/bin/magpie-lan-issue
 
 仅在自己管理的设备上使用管理员 SSH 登录。普通使用者可由管理员运行 `~/.local/bin/magpie-lan-issue laptop` 后私下分发输出的密钥。该命令会打印完整密钥，请避免记录终端输出。
 
-每次签发生成独立的长期密钥，限制为下表两个模型，网关请求并发上限为 2。管理员用 `magpie gateway-key list` 查看设备名和 ID，用 `magpie gateway-key remove <ID>` 撤销。签发分多步执行，若进程被中断，请检查有无尚未应用模型限制的 LAN 密钥并撤销。
+SSH 默认签发长期密钥。[自助加入服务](server/JOIN.md) 签发 30 天密钥，普通用户无需 SSH。两种方式都限制为下表两个模型，每枚密钥并发上限为 2。管理员用 `magpie gateway-key list` 查看设备名和 ID，用 `magpie gateway-key remove <ID>` 撤销。签发分多步执行，若进程被中断，请检查有无尚未应用模型限制的 LAN 密钥并撤销。
 
 ## 模型与接口
 

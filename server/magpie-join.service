@@ -1,0 +1,15 @@
+[Unit]
+Description=Magpie LAN device enrollment
+After=magpie.service
+
+[Service]
+WorkingDirectory=%h/.local/share/magpie-join
+EnvironmentFile=%h/.config/magpie-join/join.env
+ExecStart=%h/.local/share/magpie-join/venv/bin/gunicorn --workers 1 --threads 4 --timeout 120 --bind ${JOIN_BIND} --certfile %h/.config/magpie-join/server.crt --keyfile %h/.config/magpie-join/server.key join:app
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

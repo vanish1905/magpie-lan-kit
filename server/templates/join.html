@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>加入 Magpie LAN</title>
+<style>
+*{box-sizing:border-box}body{background:#eef4f3;color:#173631;font:16px/1.6 system-ui;margin:0;padding:8vh 16px}
+main{max-width:460px;margin:auto;background:white;padding:clamp(20px,6vw,38px);border-radius:22px;box-shadow:0 12px 42px #16342e12}
+b{color:#087560}h1{margin:10px 0}p{color:#47615c;overflow-wrap:anywhere}
+label{display:block;margin:18px 0}input,button,textarea{width:100%;padding:12px;border:1px solid #adc2bd;border-radius:9px;font:inherit}
+button{background:#096451;color:white;cursor:pointer}small{display:block;margin-top:16px;color:#526b66}
+[role=alert]{color:#a93724}textarea{font:14px monospace}
+</style>
+<main>
+<b>Magpie LAN</b>
+{% if key %}
+<h1>{{ device }} 的设备密钥</h1>
+<p>请立即复制并保存。密钥有效期为 30 天，重新提交会签发另一枚。</p>
+<textarea readonly rows="4" aria-label="设备密钥">{{ key }}</textarea>
+<p>打开 Setup-Magpie.cmd，输入下方网关地址，选择 2 并粘贴设备密钥。已有配置请在 Magpie LAN 中更新密钥。</p>
+{% else %}
+<h1>加入局域网</h1>
+<p>输入管理员提供的加入密码，为这台设备领取独立密钥。</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/join" autocomplete="off">
+<label>设备名称<input name="device" placeholder="例如 laptop-01" pattern="[A-Za-z0-9_\-]{1,30}" maxlength="30" required></label>
+<label>加入密码<input type="password" name="password" required maxlength="128"></label>
+<button>领取 30 天设备密钥</button>
+</form>
+<small>授权范围为 Qwen4 聊天和 MiniMax H3 视频。每枚密钥最多同时处理 2 个请求。</small>
+{% endif %}
+<p>{{ gateway }}</p>
+{% if gateway.startswith('http:') %}<small>推理网关使用 HTTP，密钥与请求内容会明文传输。仅在可信网络使用。</small>{% endif %}
+</main>
+</html>
