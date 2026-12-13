@@ -4,6 +4,9 @@
 *.zip
 *.pem
 *.key
+invite.txt
+password.hash
+join.env
 __pycache__/
 *.pyc
 .venv/

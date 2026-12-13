@@ -13,23 +13,30 @@ CLI = os.getenv("MAGPIE_CLI") or shutil.which("magpie") or str(Path.home()/".loc
 
 
 def gateway(*args):
-    return subprocess.check_output([CLI, "gateway-key", *args], stderr=subprocess.PIPE,
+    return subprocess.check_output([CLI, "gateway-key", *args], stderr=subprocess.PIPE, timeout=12,
                                    env=dict(os.environ, NO_COLOR="1"), text=True).strip()
 
 
 def main():
-    if len(sys.argv) != 2 or not re.fullmatch(r"[A-Za-z0-9_-]{1,30}", sys.argv[1]):
-        sys.exit("Usage: magpie-lan-issue DEVICE_NAME")
+    temporary = sys.argv[2:] == ["--temporary"]
+    if (len(sys.argv) != 2 and not temporary) or not re.fullmatch(r"[A-Za-z0-9_-]{1,30}", sys.argv[1]):
+        sys.exit("Usage: magpie-lan-issue DEVICE_NAME [--temporary]")
     name = "LAN-" + sys.argv[1] + "-" + uuid.uuid4().hex[:10]
     key_id = None
     try:
-        secret = gateway("add", name)
+        if temporary:
+            secret = gateway("issue", "--ttl", "720h", "--name", name, "--models", ",".join(MODELS))
+        else:
+            secret = gateway("add", name)
         rows = [line.split()[0] for line in gateway("list").splitlines()
                 if line.split()[1:2] == [name]]
         if len(rows) != 1:
             raise ValueError("Unknown key ID")
         key_id = rows[0]
-        gateway("models", key_id, *MODELS)
+        if temporary:
+            gateway("mcp", key_id, "none")
+        else:
+            gateway("models", key_id, *MODELS)
         gateway("kinds", key_id, "all")
         gateway("concurrency", key_id, "2")
         if not re.fullmatch(r"sk-magpie-\S+", secret):
